@@ -636,8 +636,8 @@ class DarylDisplay:
 		LPType3 = self.create_radio_button(LPRECOND, 'SCHWARZ', self.LPType.upper()=='SCHWARZ', self.set_LPType_event)
 		self.solver_buttons.append( LPType3 )
 		
-		#LPType4 = self.create_radio_button(LPRECOND, 'SCHWARZN', self.LPType.upper()=='SCHWARZN', self.set_LPType_event)
-		#self.solver_buttons.append( LPType4 )
+		LPType4 = self.create_radio_button(LPRECOND, 'SCHWARZN', self.LPType.upper()=='SCHWARZN', self.set_LPType_event)
+		self.solver_buttons.append( LPType4 )
 		
 		RPType1 = self.create_radio_button(RPRECOND, 'ILUO', self.RPType.upper()=='ILUO', self.set_RPType_event)
 		self.solver_buttons.append( RPType1 )
@@ -648,16 +648,16 @@ class DarylDisplay:
 		RPType3 = self.create_radio_button(RPRECOND, 'SCHWARZ', self.RPType.upper()=='SCHWARZ', self.set_RPType_event)
 		self.solver_buttons.append( RPType3 )
 		
-		#RPType4 = self.create_radio_button(RPRECOND, 'SCHWARZN', self.RPType.upper()=='SCHWARZN', self.set_RPType_event)
-		#self.solver_buttons.append( RPType4 )
+		RPType4 = self.create_radio_button(RPRECOND, 'SCHWARZN', self.RPType.upper()=='SCHWARZN', self.set_RPType_event)
+		self.solver_buttons.append( RPType4 )
 		
 		if(rules.PARDISO_PRJ == 0):
 			pile1 = urwid.Pile([LPrecond, LPType1, LPType2], focus_item=0)
 			pile2 = urwid.Pile([RPrecond, RPType1, RPType2], focus_item=0)
 			
 		else:
-			pile1 = urwid.Pile([LPrecond, LPType1, LPType2, LPType3], focus_item=0)
-			pile2 = urwid.Pile([RPrecond, RPType1, RPType2, RPType3], focus_item=0)
+			pile1 = urwid.Pile([LPrecond, LPType1, LPType2, LPType3, LPType4], focus_item=0)
+			pile2 = urwid.Pile([RPrecond, RPType1, RPType2, RPType3, RPType4], focus_item=0)
 		
 		pile3 = urwid.Pile([Reordering], focus_item=0)
 		precondData = urwid.Columns([pile1, pile2, pile3],0, focus_column=0)
@@ -676,7 +676,7 @@ class DarylDisplay:
                 maxTol        = self.create_edit("maxTol        : ", self.maxTol, self.edit_maxTol_event)
                 duTol         = self.create_edit("duTol         : ", self.duTol, self.edit_duTol_event)
                 resTol        = self.create_edit("resTol        : ", self.resTol, self.edit_resTol_event)
-                Maxfil        = self.create_edit("Maxfil        : ", self.Maxfil, self.edit_Maxfil_event)
+                Maxfil        = self.create_edit("Maxfil/N      : ", self.Maxfil, self.edit_Maxfil_event)
                 maxPicard     = self.create_edit("maxPicard     : ", self.maxPicard, self.edit_maxPicard_event)
                 maxNewton     = self.create_edit("maxNewton     : ", self.maxNewton, self.edit_maxNewton_event)
                 

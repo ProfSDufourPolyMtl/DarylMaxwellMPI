@@ -22,8 +22,8 @@ OBJS	=	Element.o \
 FINCLUDE=	-I ../../global/include/ \
 		-I ../../linalg/include/ \
 		-I ../../graph/include/ \
-		-I ../../pblms/include/ 
-		# -I $(MPI_PATH)/include/
+		-I ../../pblms/include/ \
+		-I $(MPI_PATH)/include/
 
 INCLUDE = ../include/
 

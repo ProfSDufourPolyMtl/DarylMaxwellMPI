@@ -12,7 +12,7 @@
       interface InitialSolution
          module procedure NodalInitialSolution, VectInitialSolution
       end interface InitialSolution
-      
+	
       contains    
 !======================================================================!
 !                                                                      !
@@ -37,10 +37,10 @@
 
 ! CORPS DE LA FONCTION
 ! CYLINDRE INTERIEUR
-      if(tag==24)then ! .or. tag==28 .or. tag==32 .or. tag==36)then
+      if(tag==24 .or. tag==28 .or. tag==32 .or. tag==36)then
          select case(var)
          case('L')
-            ND   = 1.0D1
+            ND   = 0.0d0
             flag = 1
 !             if(.not. fixed) flag = 1
 !             fixed = .true.

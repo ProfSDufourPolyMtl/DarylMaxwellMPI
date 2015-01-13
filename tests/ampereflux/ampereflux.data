@@ -10,11 +10,11 @@ SYMMLQ
 .true.
 .false.
 .false.
-SCHWARZ
+SCHWARZN
 .true.
-SCHWARZ
+SCHWARZN
 .false.
-5
+3
 1.0d-7
 1.0d-6
 1.0d-5

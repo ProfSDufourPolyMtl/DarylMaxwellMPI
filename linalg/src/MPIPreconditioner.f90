@@ -35,6 +35,7 @@
          integer, dimension(:), pointer         :: DiagPtr     =>NULL()
          integer, dimension(:), pointer         :: Ind         =>NULL()
          double precision, dimension(:), pointer:: Val         =>NULL()
+         double precision, dimension(:), pointer:: AVal        =>NULL()
          
 ! POUR ILUT
          integer                                :: MAXFIL      = 0
@@ -61,9 +62,11 @@
          integer*8, dimension(64)               :: pt          = 0
 
 ! VECTEUR TEMPORAIRE POUR L'APPLICATION DU PRECONDITIONNEUR
-         double precision, dimension(:), pointer:: dTmp1        =>NULL() 
-         double precision, dimension(:), pointer:: dTmp2        =>NULL() 
-         double precision, dimension(:), pointer:: dTmp3        =>NULL()
+         double precision, dimension(:), pointer:: dTmp        =>NULL() 
+         double precision, dimension(:), pointer:: r            =>NULL() 
+         double precision, dimension(:), pointer:: s            =>NULL()
+         double precision, dimension(:), pointer:: t            =>NULL()
+         double precision, dimension(:), pointer:: u            =>NULL()
 
 ! COMMUNICATIONS
          integer, dimension(:), pointer            :: WEIGHT    =>NULL()
@@ -194,9 +197,11 @@
 
 ! ALLOCATION DU VECTEUR TEMPORAIRE
       if(err == OK())then
-         allocate(P%dTmp1(ADim), stat = err)
-         if(err == 0) allocate(P%dTmp2(ADim), stat = err)
-         if(err == 0) allocate(P%dTmp3(ADim), stat = err)
+         allocate(P%dTmp(ADim), stat = err)
+         if(err == 0) allocate(P%r(ADim), stat = err)
+         if(err == 0) allocate(P%s(ADim), stat = err)
+         if(err == 0) allocate(P%t(ADim), stat = err)
+         if(err == 0) allocate(P%u(ADim), stat = err)
          if(err /= 0) then
             err = MEMORY_ERR()
             call WriteErrMessage(err, 'newPrecond')
@@ -222,6 +227,11 @@
       integer                                   :: idum
       integer                                   :: i, j
       double precision                          :: ddum
+      double precision                          :: nrmA
+      double precision                          :: nrmAt
+      double precision                          :: omega
+      character(len=1)                          :: T
+      character(len=1)                          :: N
       integer                                   :: err
 
 ! VERIFICATION(S)
@@ -264,47 +274,72 @@
      &   ) 
      
       case('SCHWARZN')
-
-         do i = 1, P%Pdim
-            P%dTmp3(i)  = v(i)
-            P%dTmp1(i) = 0.0d0
-         enddo
+         T = 'T'
+         N = 'N'
+         if(trim(TN)=='T')then 
+            T = 'N'
+            N = 'T'
+         endif
+         call DCOPY(P%Pdim, v, 1, P%u,1)
          
-! BOUCLE DE SCHWARZ ADDITIVE
-         do j = 1, P%MAXFIL
-            call SchwarzVect(TN, P, P%dTmp3)
-            
-            call MPI_DVECT_WGT_SYNCH
-     &      (
-     &      P%dTmp3, P%Pdim, P%WEIGHT, P%SHARE_PART, P%NB_SHARE, 
-     &      P%DSEND_BUF, P%DRECV_BUF, MPI_SUM, err 
-     &      ) 
+! BORNE SUP DU RAYON SPECTRAL DE AtA         
+         nrmAt = MPI_DCRSNRM1
+     &   (
+     &   P%PDim, P%AVal,  P%Ptr, P%Ind, P%r, P%SHARE_PART, P%NB_SHARE, 
+     &   P%DSEND_BUF, P%DRECV_BUF 
+     &   )
+     
+         nrmA = MPI_DCRSNRMINF
+     &   (
+     &   P%PDim, P%AVal,  P%Ptr, P%Ind, P%r, P%SHARE_PART, P%NB_SHARE, 
+     &   P%DSEND_BUF, P%DRECV_BUF 
+     &   )
+         omega = 1.0d0/(nrmAt*nrmA)
+         
+! r = Atv
+         call MPI_DCRSGEMV
+     &   (
+     &   T, P%PDim, P%AVal,  P%Ptr, P%Ind, v, P%r, P%SHARE_PART, 
+     &   P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
+     &   )
+         call DCOPY(P%Pdim, P%r, 1, v, 1)
 
-            do i = 1, P%Pdim
-               P%dTmp1(i) = P%dTmp1(i) + P%dTmp3(i)
-            enddo 
-             
+! APPROXIMATION POLYNOMIAL DE L'INVERSE DE AtA (VON NEUMANN)
+         do j = 1, P%MAXFIL
             call MPI_DCRSGEMV
      &      (
-     &      TN, P%PDim, P%Val,  P%Ptr, P%Ind, P%dTmp1, P%dTmp2, 
-     &      P%SHARE_PART, P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
+     &      N, P%PDim, P%AVal,  P%Ptr, P%Ind, P%r, P%s, P%SHARE_PART, 
+     &      P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
      &      )
      
-            do i = 1, P%Pdim
-               P%dTmp3(i) = v(i) - P%dTmp2(i)
-            enddo
+            call MPI_DCRSGEMV
+     &      (
+     &      T, P%PDim, P%AVal,  P%Ptr, P%Ind, P%s, P%t, P%SHARE_PART, 
+     &      P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
+     &      )
+     
+            call DAXPY(P%Pdim, -omega, P%t, 1, P%r, 1)
+            call DAXPY(P%Pdim, 1.0d0, P%r, 1, v, 1)
          enddo
-         
-         do i = 1, P%Pdim
-               v(i) = P%dTmp1(i)
-         enddo
-         
+         call DSCAL(P%Pdim, omega, v, 1)        
+                  
+! CALCUL DE v - A(P(AtA)v)                
+         call MPI_DCRSGEMV
+     &   (
+     &   TN, P%PDim, P%AVal,  P%Ptr, P%Ind, v, P%s, P%SHARE_PART, 
+     &   P%NB_SHARE, P%DSEND_BUF, P%DRECV_BUF
+     &   )     
+         call DAXPY(P%Pdim, -1.0d0, P%s, 1, P%u, 1)
+
+! CORRECTION EN UTILISANT L'INVERSE APPROXIMATIVE DE A (SCHWARZ)
+         call SchwarzVect(TN, P, P%u) 
 ! COMMUNICATION 
-!          call MPI_DVECT_WGT_SYNCH
-!      &   (
-!      &   V, P%Pdim, P%WEIGHT, P%SHARE_PART, P%NB_SHARE, P%DSEND_BUF, 
-!      &   P%DRECV_BUF, MPI_SUM, err 
-!      &   )          
+         call MPI_DVECT_WGT_SYNCH
+     &   (
+     &   P%u, P%Pdim, P%WEIGHT, P%SHARE_PART, P%NB_SHARE, P%DSEND_BUF, 
+     &   P%DRECV_BUF, MPI_SUM, err 
+     &   )      
+         call DAXPY(P%Pdim, 1.0d0, P%u, 1, v, 1)                
 #endif
    
       case default
@@ -376,14 +411,20 @@
       nullify(P%DSEND_BUF)
       nullify(P%DRECV_BUF)
       
-      if(associated(P%dTmp1)) deallocate(P%dTmp1)
-      nullify(P%dTmp1)
+      if(associated(P%dTmp)) deallocate(P%dTmp)
+      nullify(P%dTmp)
       
-      if(associated(P%dTmp2)) deallocate(P%dTmp2)
-      nullify(P%dTmp2)
+      if(associated(P%r)) deallocate(P%r)
+      nullify(P%r)
       
-      if(associated(P%dTmp3)) deallocate(P%dTmp3)
-      nullify(P%dTmp3)
+      if(associated(P%s)) deallocate(P%s)
+      nullify(P%s)
+      
+      if(associated(P%t)) deallocate(P%t)
+      nullify(P%t)
+      
+      if(associated(P%u)) deallocate(P%u)
+      nullify(P%u)
 
       if(err == OK())then
          P%INITIALIZED = .false.
@@ -947,6 +988,7 @@
       integer                                   :: BUF_LEN
       
 ! INITIALISATION
+      P%AVal => AVal
       P%Ptr  => APtr
       P%Ind  => AInd
       P%Pdim =  ADim      
@@ -1130,8 +1172,9 @@
       call delPDSSchwarz(P,err)
 
 ! LIBERATION DE LA MEMOIRE ET DESASSOCIATION DES POINTEUR
-      deallocate(P%Val)
+      if(associated(P%Val)) deallocate(P%Val)
       nullify(P%Val)
+      nullify(P%AVal)
       nullify(P%Ptr)
       nullify(P%Ind)
 
@@ -1214,7 +1257,7 @@
       call pardiso 
      &  (
      &   P%pt, P%maxfct, P%mnum, P%mtype, P%phase, P%PDim, P%Val, 
-     &   P%Ptr, P%Ind, idum, P%nrhs, P%iparm, P%msglvl, v, P%dTmp1, err
+     &   P%Ptr, P%Ind, idum, P%nrhs, P%iparm, P%msglvl, v, P%dTmp, err
      &  )
 
       if( err /= 0) then
@@ -1224,9 +1267,9 @@
       endif 
       
       do i = 1, P%Pdim
-         v(i) = P%dTmp1(i)
+         v(i) = P%dTmp(i)
       enddo
-!       call DCOPY(P%Pdim,P%dTmp1,1,v,1)
+!       call DCOPY(P%Pdim,P%dTmp,1,v,1)
       
       err = OK()
       return 
@@ -1255,7 +1298,7 @@
       call pardiso 
      &  (
      &   P%pt, P%maxfct, P%mnum, P%mtype, P%phase, P%PDim, P%Val, 
-     &   P%Ptr, P%Ind, idum, P%nrhs, P%iparm, P%msglvl, v, P%dTmp1, err
+     &   P%Ptr, P%Ind, idum, P%nrhs, P%iparm, P%msglvl, v, P%dTmp, err
      &  )
 
       if( err /= 0) then
@@ -1265,10 +1308,10 @@
       endif 
       
       do i = 1, P%Pdim
-         v(i) = P%dTmp1(i)
+         v(i) = P%dTmp(i)
       enddo
       
-!       call DCOPY(P%Pdim,P%dTmp1,1,v,1)
+!       call DCOPY(P%Pdim,P%dTmp,1,v,1)
       
       err = OK()
       return 
